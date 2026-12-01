@@ -66,7 +66,7 @@ class LiveSpider(object):
         self.saveJsonPath = CreateSavePath("json")
         self.saveLivePath = CreateSavePath("live")
         self.saveXmlPath = CreateSavePath("xml")
-        self.sortKeys = ["央视", "卫视", "港澳台"]
+        self.sortKeys = ["央视", "卫视", "安徽频道", "港澳台"]
         # 聚合源索引：归一化频道名 -> [候选 url, ...]
         self.channelIndex = {}
         # 缺失频道，便于排查
