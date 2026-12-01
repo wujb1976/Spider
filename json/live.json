@@ -1,7 +1,9 @@
 {
     "cctv-1": "http://74.91.26.218:82/live/cctv12hd.m3u8",
-    "cctv-4": "http://198.204.240.250:82/live/cctv4k.m3u8",
+    "cctv-3": "http://stream.mcquack.net/29/index.m3u8",
+    "cctv-6": "http://stream.mcquack.net/375/index.m3u8",
+    "cctv-8": "https://hlslive-web-gcdn-skycdn-it.akamaized.net/TACT/11223/tv8web/master.m3u8?hdnts=st=1764666351~exp=1829466206~acl=/*~hmac=b0e9165b6c55027903ad103c8219f363d8765eb300c0d9a339e9767fc3509556",
+    "cctv-9": "http://74.91.26.218:82/live/cctv9hd.m3u8",
     "cctv-12": "http://74.91.26.218:82/live/cctv12hd.m3u8",
-    "cctv-13": "http://go.bkpcp.top/mg/cctv13",
-    "cctv-16": "http://74.91.26.218:82/live/cctv16hd.m3u8"
+    "cetv-3": "http://stream.mcquack.net/29/index.m3u8"
 }
