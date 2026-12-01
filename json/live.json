@@ -1,8 +1,7 @@
 {
-    "cctv1": "http://74.91.26.218:82/live/cctv1hd.m3u8",
-    "cctv4": "http://198.204.240.250:82/live/cctv4k.m3u8",
-    "cctv12": "http://74.91.26.218:82/live/cctv12hd.m3u8",
-    "cctv13": "http://go.bkpcp.top/mg/cctv13",
-    "cctv16": "http://74.91.26.218:82/live/cctv16hd.m3u8",
-    "cctv17": "http://74.91.26.218:82/live/cctv1hd.m3u8"
+    "cctv-1": "http://74.91.26.218:82/live/cctv12hd.m3u8",
+    "cctv-4": "http://198.204.240.250:82/live/cctv4k.m3u8",
+    "cctv-12": "http://74.91.26.218:82/live/cctv12hd.m3u8",
+    "cctv-13": "http://go.bkpcp.top/mg/cctv13",
+    "cctv-16": "http://74.91.26.218:82/live/cctv16hd.m3u8"
 }
