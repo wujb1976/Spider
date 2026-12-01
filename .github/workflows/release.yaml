@@ -1,4 +1,5 @@
 name: Live Spider
+
 on:
   workflow_dispatch:
   # schedule:
@@ -6,7 +7,8 @@ on:
 
 jobs:
   Spider:
-    runs-on: ubuntu-latest
+    # 固定 runner 版本，避免 ubuntu-latest 漂移到新版本后意外失败
+    runs-on: ubuntu-24.04
     env:
       TZ: Asia/Shanghai
     permissions:
@@ -20,7 +22,10 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
+          # Python 3.8 已于 2024-10 停止维护，且 Ubuntu 26.04 无 3.8 预编译包
+          # 3.10 兼容本仓库全部依赖（lxml / pymediainfo / m3u8 / requests / jade）
           python-version: "3.10"
+          cache: "pip"
 
       - name: Upgrade Pip
         run: |
@@ -36,16 +41,17 @@ jobs:
 
       - name: Commit Live Config files
         run: |
-          git config --global user.email "github‑action@example.com"
+          git config --global user.email "github-action@example.com"
           git config --global user.name "GitHub Action"
-          git add json
-          git add live
-          # 仅检测 json live 目录变更，忽略log、缓存等其他文件
+          # 目录不存在时不要直接失败
+          git add json 2>/dev/null || true
+          git add live 2>/dev/null || true
+          # 仅检测 json live 目录变更，忽略 log、缓存等其他文件
           CHANGED=$(git status --porcelain json live)
-          if [[ -n "$CHANGED" ]];then
+          if [[ -n "$CHANGED" ]]; then
             git commit -m "* 更新直播源"
           else
-            echo "json/live目录无变化，跳过提交"
+            echo "json/live 目录无变化，跳过提交"
           fi
 
       - name: Push Live Config Changes To Github
