@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+8#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 # @File     : liveSpider.py
 # @Desc     : 直播爬虫（改造版：以聚合 m3u 为候选池，保留原有测速选优逻辑）
@@ -44,7 +44,7 @@ class LiveSpider(object):
     def __init__(self):
         # 聚合源：GitHub Pages 静态 m3u，无需鉴权、无反爬
         self.siteUrl = "https://iptv-org.github.io/iptv/index.m3u",
-        "https://iptv-org.github.io/iptv/countries/cn.m3u"，
+        "https://iptv-org.github.io/iptv/countries/cn.m3u",
         "https://iptv-org.github.io/iptv/languages/zho.m3u",
         self.liveRoomPath = "liveRoom"
         self.maxPage = 3
