@@ -35,7 +35,7 @@ class MyThread(threading.Thread):
 
 class LiveSpider(object):
     def __init__(self):
-        self.siteUrl = "http://tonkiang.us"
+        self.siteUrl = "https://guovin.github.io/iptv-api/result.m3u"
         self.liveRoomPath = "liveRoom"
         self.maxPage = 3
         self.maxReconnect = 3
