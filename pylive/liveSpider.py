@@ -43,7 +43,7 @@ class MyThread(threading.Thread):
 class LiveSpider(object):
     def __init__(self):
         # 聚合源：GitHub Pages 静态 m3u，无需鉴权、无反爬
-        self.siteUrl ="https://ps100.dpdns.org/705079"   
+        self.siteUrl ="http://45.192.97.170:5211/705079"   
         self.liveRoomPath = "liveRoom"
         self.maxPage = 3
         self.maxReconnect = 3
