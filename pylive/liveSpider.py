@@ -1,15 +1,16 @@
-8#!/usr/bin/env python
+#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 # @File     : liveSpider.py
 # @Desc     : 直播爬虫（改造版：以聚合 m3u 为候选池，保留原有测速选优逻辑）
 #
-# 改造要点（2026-12-01）：
-#   1. 原版直接爬 tonkiang.us，站点接口与页面结构已全部变更，抓不到任何数据：
-#        - 搜索接口由 POST "/" (seerch) 改为 GET /iptvs.php?page=N&iphone16=...
-#        - 结果页 class 由 resultplus 改为 result
-#        - m3u8 链接移入 channellist.html 二级页，且该页为需完整域名+端口的工具页，无法直取
-#   2. 改为从 GitHub Pages 上的聚合 m3u 拉候选地址（每频道 3~10 个），再沿用原逻辑测速/分辨率选最优
-#   3. 原 headers 中硬编码 host / 过期 Cookie 已移除
+# 改造要点（2026-12-08）：
+#   1. 原聚合源 https://raw.githubusercontent.com/yuanzl77/IPTV/master/live.txt 已 404
+#      （该仓库产物不再入库，只在 Actions 里生成，raw 链接必然取不到）
+#   2. 改为「多聚合源合并」：Guovin/iptv-api + vbskycn/iptv + iptv-org/iptv
+#      单源失效只跳过并告警，不再因一个源挂掉就整任务终止；可用 IPTV_SOURCE 追加自定义源
+#   3. 404/403/410 视为永久失效立即切换，不做无意义的 3 次重试
+#   4. 解析逻辑抽成纯函数 parsePlaylist，过滤「更新时间」这类伪频道，便于单测
+#   5. 每频道候选数上限 maxCandidates=12，避免单频道测速过久
 import os
 import re
 import time
@@ -23,10 +24,51 @@ from pylive.mp4Info import Mp4Info
 requests.packages.urllib3.disable_warnings()
 JadeLog = JadeLogging("log", Level="INFO")
 
+# ---------------- 聚合源列表（按顺序回退） ----------------
+# 均为公开、每日自动更新的 m3u，格式为 #EXTINF 行 + 下一行播放地址
+DEFAULT_SOURCES = [
+    ("Guovin/iptv-api", "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u"),
+    ("vbskycn/iptv", "https://raw.githubusercontent.com/vbskycn/iptv/master/tv/iptv4.m3u"),
+    ("iptv-org/iptv", "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cn.m3u"),
+]
+
+DATE_LIKE = re.compile(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}")
+
 
 def norm(s):
     """频道名归一化：忽略大小写、空格、连字符、书名号等"""
     return re.sub(r"[\s\-_·（）()\[\]『』《》]", "", str(s).lower())
+
+
+def parsePlaylist(text):
+    """解析 m3u/txt 播放列表 -> {归一化频道名: [候选地址, ...]}"""
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    index = {}
+    entries = 0
+    for i, line in enumerate(lines):
+        if not line.startswith("#EXTINF"):
+            continue
+        if i + 1 >= len(lines):
+            continue
+        url = lines[i + 1]
+        if not url.lower().startswith(("http://", "https://")):
+            continue
+        # 跳过「更新时间」这类用于展示的伪频道
+        if "更新时间" in line:
+            continue
+        name = line.rsplit(",", 1)[-1].strip() if "," in line else ""
+        if not name or DATE_LIKE.match(name):
+            continue
+        tvg_name = ""
+        if 'tvg-name="' in line:
+            tvg_name = line.split('tvg-name="', 1)[1].split('"', 1)[0]
+        for key in {norm(tvg_name), norm(name)}:
+            if key:
+                bucket = index.setdefault(key, [])
+                if url not in bucket:
+                    bucket.append(url)
+        entries += 1
+    return index, entries
 
 
 class MyThread(threading.Thread):
@@ -42,8 +84,9 @@ class MyThread(threading.Thread):
 
 class LiveSpider(object):
     def __init__(self):
-        # 聚合源：GitHub Pages 静态 m3u，无需鉴权、无反爬
-        self.siteUrl ="https://raw.githubusercontent.com/yuanzl77/IPTV/master/live.txt"   
+        # 聚合源（多源回退），可用环境变量 IPTV_SOURCE 覆盖优先级
+        self.sources = list(DEFAULT_SOURCES)
+        self.usedSource = ""
         self.liveRoomPath = "liveRoom"
         self.maxPage = 3
         self.maxReconnect = 3
@@ -52,6 +95,8 @@ class LiveSpider(object):
         self.sleepTime = 1
         self.timeout = 3
         self.maxSize = 1024 * 1024 * 10
+        # 每个频道最多测速的候选数，避免单频道耗时过长
+        self.maxCandidates = 12
         # 测速阈值(MB/s)，低于此值视为"不达标"，但会走最快地址兜底
         self.minSpeed = 0.5
         self.headers = {
@@ -72,43 +117,58 @@ class LiveSpider(object):
         super().__init__()
 
     # ---------------- 聚合源加载 ----------------
-
-    def loadAggregator(self, retries=3):
-        """拉取聚合 m3u，建立 频道名 -> 候选地址 索引（带重试，源站偶发超时）"""
-        res = None
+    def fetchSource(self, label, url, retries=2):
+        """拉取单个聚合源；404/403 视为永久失效，立即放弃，不做无意义重试"""
         for i in range(retries):
             try:
-                r = requests.get(self.siteUrl, headers=self.headers, timeout=60)
+                r = requests.get(url, headers=self.headers, timeout=60, verify=False)
                 if r.status_code == 200 and "#EXTINF" in r.text:
-                    res = r
-                    break
-                JadeLog.WARNING("聚合源返回异常 status={}，第 {}/{} 次重试".format(r.status_code, i + 1, retries))
+                    return r.text
+                if r.status_code in (403, 404, 410):
+                    JadeLog.WARNING("聚合源[{}]返回 {}，该源已失效，切换下一个".format(label, r.status_code))
+                    return None
+                JadeLog.WARNING("聚合源[{}]返回异常 status={}，第 {}/{} 次重试".format(
+                    label, r.status_code, i + 1, retries))
             except Exception as e:
-                JadeLog.WARNING("聚合源拉取失败({})，第 {}/{} 次重试".format(type(e).__name__, i + 1, retries))
-            time.sleep(3 * (i + 1))
-        if res is None:
-            JadeLog.ERROR("聚合源不可用，{} 次尝试均失败".format(retries))
-            return False
+                JadeLog.WARNING("聚合源[{}]拉取失败({})，第 {}/{} 次重试".format(
+                    label, type(e).__name__, i + 1, retries))
+            if i + 1 < retries:
+                time.sleep(2 * (i + 1))
+        return None
 
-        lines = [x.strip() for x in res.text.splitlines() if x.strip()]
-        entries = 0
-        for i, line in enumerate(lines):
-            if not line.startswith("#EXTINF"):
+    def loadAggregator(self):
+        """依次拉取各聚合源并合并索引：单个源失效只跳过，不影响整体；全挂才终止"""
+        sources = list(self.sources)
+        env = os.environ.get("IPTV_SOURCE", "").strip()
+        if env:
+            sources.insert(0, ("env:IPTV_SOURCE", env))
+        merged = {}
+        used = []
+        for label, url in sources:
+            text = self.fetchSource(label, url)
+            if not text:
                 continue
-            if i + 1 >= len(lines):
+            index, entries = parsePlaylist(text)
+            if not index:
+                JadeLog.WARNING("聚合源[{}]解析后无有效频道，跳过".format(label))
                 continue
-            url = lines[i + 1]
-            if not url.lower().startswith(("http://", "https://")):
-                continue
-            name = line.rsplit(",", 1)[-1].strip()
-            tvg_name = ""
-            if 'tvg-name="' in line:
-                tvg_name = line.split('tvg-name="')[1].split('"')[0]
-            for key in {norm(tvg_name), norm(name)}:
-                if key:
-                    self.channelIndex.setdefault(key, []).append(url)
-            entries += 1
-        JadeLog.INFO("聚合源加载完成：{} 条有效地址，{} 个频道名".format(entries, len(self.channelIndex)))
+            added = 0
+            for key, urls in index.items():
+                bucket = merged.setdefault(key, [])
+                for u in urls:
+                    if u not in bucket:
+                        bucket.append(u)
+                        added += 1
+            used.append(label)
+            JadeLog.INFO("聚合源[{}]加载完成：{} 条地址 / {} 个频道名，新增 {} 条".format(
+                label, entries, len(index), added))
+        if not merged:
+            JadeLog.ERROR("全部聚合源不可用（{} 个），任务终止".format(len(sources)))
+            return False
+        self.channelIndex = merged
+        self.usedSource = " + ".join(used)
+        JadeLog.INFO("聚合源合并完成：{} 个源可用，{} 个频道名，{} 条候选地址".format(
+            len(used), len(merged), sum(len(v) for v in merged.values())))
         return True
 
     def getCandidates(self, name):
@@ -116,16 +176,15 @@ class LiveSpider(object):
         key = norm(name)
         direct = self.channelIndex.get(key)
         if direct:
-            return list(dict.fromkeys(direct))
+            return list(dict.fromkeys(direct))[:self.maxCandidates]
         # 退化：包含匹配（应对 "嘉佳卡通卫视" 这类带后缀的写法）
         fuzzy = []
         for k, urls in self.channelIndex.items():
             if key and (key in k or k in key):
                 fuzzy.extend(urls)
-        return list(dict.fromkeys(fuzzy))
+        return list(dict.fromkeys(fuzzy))[:self.maxCandidates]
 
-    # ---------------- 原有测速逻辑（保持不变） ----------------
-
+    # ---------------- 原有测速逻辑 ----------------
     def sortFileList(self, fileList):
         newFileList = []
         for key in self.sortKeys:
@@ -162,7 +221,6 @@ class LiveSpider(object):
                 else:
                     self.missingChannels.append("{}({})".format(name, fileName))
             playObj[fileName] = playList
-
         if len(playObj.keys()) > 0:
             with open(os.path.join(self.saveLivePath, "live.txt"), "wb") as f1:
                 f1.write("#EXTM3U\n".encode("utf-8"))
@@ -190,7 +248,7 @@ class LiveSpider(object):
     def tsGet(self, url):
         try:
             start = time.time()
-            res = requests.get(url, stream=True, verify=False)
+            res = requests.get(url, stream=True, verify=False, timeout=self.timeout)
             res.raise_for_status()
             body = []
             for chunk in res.iter_content(1024):
@@ -301,9 +359,8 @@ class LiveSpider(object):
         return maxQulityUrl
 
     # ---------------- 改造后的搜索入口 ----------------
-
     def spiderSearch(self, name):
-        """从聚合源取候选地址，测速选最优（不再依赖 tonkiang 接口）"""
+        """从聚合源取候选地址，测速选最优"""
         candidates = self.getCandidates(name)
         if not candidates:
             JadeLog.WARNING("频道 {} 在聚合源中无候选地址".format(name))
@@ -314,6 +371,7 @@ class LiveSpider(object):
         if not self.loadAggregator():
             JadeLog.ERROR("聚合源不可用，任务终止")
             JadeLog.release()
-            return
+            return False
         self.getSearchResult()
         JadeLog.release()
+        return True
