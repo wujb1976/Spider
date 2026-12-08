@@ -1,16 +1,3 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
-# @File     : liveSpider.py
-# @Desc     : 直播爬虫（改造版：以聚合 m3u 为候选池，保留原有测速选优逻辑）
-#
-# 改造要点（2026-12-08）：
-#   1. 原聚合源 https://raw.githubusercontent.com/yuanzl77/IPTV/master/live.txt 已 404
-#      （该仓库产物不再入库，只在 Actions 里生成，raw 链接必然取不到）
-#   2. 改为「多聚合源合并」：Guovin/iptv-api + vbskycn/iptv + iptv-org/iptv
-#      单源失效只跳过并告警，不再因一个源挂掉就整任务终止；可用 IPTV_SOURCE 追加自定义源
-#   3. 404/403/410 视为永久失效立即切换，不做无意义的 3 次重试
-#   4. 解析逻辑抽成纯函数 parsePlaylist，过滤「更新时间」这类伪频道，便于单测
-#   5. 每频道候选数上限 maxCandidates=12，避免单频道测速过久
 import os
 import re
 import time
