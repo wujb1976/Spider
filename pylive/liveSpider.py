@@ -43,7 +43,7 @@ class MyThread(threading.Thread):
 class LiveSpider(object):
     def __init__(self):
         # 聚合源：GitHub Pages 静态 m3u，无需鉴权、无反爬
-        self.siteUrl ="https://gh-proxy.com/https://github.com/qingtingjjjjjjj/zhixue/blob/main/iptv_list.txt"   
+        self.siteUrl ="https://raw.githubusercontent.com/yuanzl77/IPTV/master/live.txt"   
         self.liveRoomPath = "liveRoom"
         self.maxPage = 3
         self.maxReconnect = 3
