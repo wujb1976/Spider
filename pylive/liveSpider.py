@@ -14,9 +14,9 @@ JadeLog = JadeLogging("log", Level="INFO")
 # ---------------- 聚合源列表（按顺序回退） ----------------
 # 均为公开、每日自动更新的 m3u，格式为 #EXTINF 行 + 下一行播放地址
 DEFAULT_SOURCES = [
-    ("Guovin/iptv-api", "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/result.m3u"),
-    ("vbskycn/iptv", "https://raw.githubusercontent.com/vbskycn/iptv/master/tv/iptv4.m3u"),
-    ("iptv-org/iptv", "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cn.m3u"),
+    ("Guovin/iptv-api", ""),
+    ("vbskycn/iptv", ""),
+    ("q1017673817", "https://raw.githubusercontent.com/q1017673817/iptvz/refs/heads/main/zubo_all.txt"),
 ]
 
 DATE_LIKE = re.compile(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}")
